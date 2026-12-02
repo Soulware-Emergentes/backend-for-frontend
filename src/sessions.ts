@@ -1,5 +1,5 @@
 /** The APIs a session holds a token for. */
-export type ApiName = 'sgt' | 'beneficiarios';
+export type ApiName = 'sgt' | 'beneficiarios' | 'poi';
 
 /** An access token staff issued for one API, and how to renew it. */
 export interface Grant {

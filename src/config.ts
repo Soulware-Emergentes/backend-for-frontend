@@ -9,9 +9,11 @@ export interface Config {
   /** The client this deployment is registered as in staff, and its secret. */
   clientId: string;
   clientSecret: string;
-  /** Each API it calls: where it is, and the scope its token is asked for under. */
+  /** Each API it calls: where it is, and the scope its token is asked for under. poi's is also asked for
+   *  acting as a member, the role every person holds there. */
   sgt: Api;
   beneficiarios: Api;
+  poi: Api;
   /** How long a login lasts at most, counted from the moment the person logged in. */
   sessionMaxMs: number;
   /** Whether cookies are only sent over HTTPS. Off only in development, on plain http://localhost. */
@@ -45,6 +47,7 @@ export function configFrom(env: Record<string, string | undefined>): Config {
       url: required('BENEFICIARIOS_API').replace(/\/$/, ''),
       scope: required('BENEFICIARIOS_SCOPE'),
     },
+    poi: { url: required('POI_API').replace(/\/$/, ''), scope: required('POI_SCOPE') },
     sessionMaxMs: durationMs(required('SESSION_MAX')),
     secureCookies: required('SECURE_COOKIES') === 'true',
     staticDir: env['STATIC_DIR'] || null,

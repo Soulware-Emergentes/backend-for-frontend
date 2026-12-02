@@ -22,6 +22,15 @@ const INTERACTION_REQUIRED = new Set([
   'account_selection_required',
 ]);
 
+/**
+ * The APIs a token is silently asked for after sgt's, in this order. Staff gives none for an API the
+ * person holds no role on, and that is no failure.
+ */
+const SILENT_APIS = ['beneficiarios', 'poi'] as const;
+
+/** The role a token for an API is always asked for acting as: poi's, as the member every person is. */
+const ACTING_AS: Partial<Record<ApiName, string>> = { poi: 'member' };
+
 /** Request headers the browser sends the BFF that an API must not get. */
 const HOP_HEADERS = ['cookie', 'authorization', 'host', 'connection', 'content-length', CSRF_HEADER];
 
@@ -37,12 +46,12 @@ export interface Dependencies {
  * but a session cookie. It keeps the person's tokens, one per API since staff issues one per API,
  * renews them while the login lasts, and sends each request on with the one its API takes.
  *
- * - `/bff/login` and `/bff/callback`: the login, with staff, then a second, silent trip for the
- *   beneficiary registry's token.
+ * - `/bff/login` and `/bff/callback`: the login, with staff, then silent trips for the beneficiary
+ *   registry's token and poi's.
  * - `/bff/me`: the claims of the person's tokens, which the SPA reads their roles from, and how
  *   many seconds the login has left.
  * - `/bff/logout`: ends the session here and in staff.
- * - `/api/sgt/**` and `/api/beneficiarios/**`: each API, with its token.
+ * - `/api/sgt/**`, `/api/beneficiarios/**` and `/api/poi/**`: each API, with its token.
  *
  * Without a session, or once the login has ended, the APIs and `/bff/me` answer 401.
  */
@@ -79,7 +88,7 @@ export function createApp({ config, staff, sessions, now = Date.now }: Dependenc
     keep(c, session);
 
     const url = await staff.authorizationUrl({
-      scope: config[api].scope,
+      scope: ACTING_AS[api] ? `${config[api].scope} act-as:${ACTING_AS[api]}` : config[api].scope,
       state,
       codeChallenge: await oidc.calculatePKCECodeChallenge(codeVerifier),
       silent,
@@ -156,15 +165,17 @@ export function createApp({ config, staff, sessions, now = Date.now }: Dependenc
     const callbackUrl = new URL(`${config.publicUrl}/bff/callback${new URL(c.req.url).search}`);
     const error = c.req.query('error');
 
-    if (pending.api === 'beneficiarios') {
-      // Without a role in the beneficiary registry staff gives no token for it, and that is no failure.
+    if (pending.api !== 'sgt') {
       if (!error) {
-        const tokens = await staff.exchange(callbackUrl, state, pending.codeVerifier).catch(refused('beneficiarios'));
+        const tokens = await staff.exchange(callbackUrl, state, pending.codeVerifier).catch(refused(pending.api));
         if (tokens) {
-          session.grants.beneficiarios = tokens.grant;
+          session.grants[pending.api] = tokens.grant;
         }
       }
-      return c.redirect(pending.returnUrl, 302);
+      const next = SILENT_APIS[SILENT_APIS.indexOf(pending.api) + 1];
+      return next
+        ? authorize(c, session, next, pending.returnUrl, true, pending.uiLocales)
+        : c.redirect(pending.returnUrl, 302);
     }
 
     const returnTo = new URLSearchParams({ returnUrl: pending.returnUrl });
@@ -185,7 +196,7 @@ export function createApp({ config, staff, sessions, now = Date.now }: Dependenc
     loggedInSession.grants.sgt = tokens.grant;
     loggedInSession.idToken = tokens.idToken;
 
-    return authorize(c, loggedInSession, 'beneficiarios', pending.returnUrl, true, pending.uiLocales);
+    return authorize(c, loggedInSession, SILENT_APIS[0], pending.returnUrl, true, pending.uiLocales);
   });
 
   app.get('/bff/me', async (c) => {
@@ -221,7 +232,7 @@ export function createApp({ config, staff, sessions, now = Date.now }: Dependenc
     return c.redirect((await staff.logoutUrl(hint, uiLocales)).toString(), 303);
   });
 
-  for (const api of ['sgt', 'beneficiarios'] as const) {
+  for (const api of ['sgt', 'beneficiarios', 'poi'] as const) {
     app.all(`/api/${api}/*`, async (c) => {
       const session = await loggedIn(c);
       if (!session) {

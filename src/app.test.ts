@@ -37,6 +37,7 @@ const config: Config = {
   clientSecret: 'secret',
   sgt: { url: `http://localhost:${api.port}/api/v1`, scope: 'openid profile sgt-api-dev' },
   beneficiarios: { url: `http://localhost:${api.port}/beneficiarios/api/v1`, scope: 'beneficiarios-api-dev' },
+  poi: { url: `http://localhost:${api.port}/poi/api/v1`, scope: 'poi-api-dev' },
   sessionMaxMs: 9 * HOUR,
   secureCookies: false,
   staticDir: null,
@@ -114,7 +115,8 @@ class Browser {
     let response = redirect;
     while (response.headers.get('location')?.startsWith(config.issuer)) {
       const authorize = new URL(response.headers.get('location')!);
-      const api = authorize.searchParams.get('scope')!.includes('sgt-api-dev') ? 'sgt' : 'beneficiarios';
+      const scope = authorize.searchParams.get('scope')!;
+      const api = scope.includes('sgt-api-dev') ? 'sgt' : scope.includes('poi-api-dev') ? 'poi' : 'beneficiarios';
       const state = authorize.searchParams.get('state')!;
       const answer = answers[api] ? `error=${answers[api]}` : `code=${api}`;
       response = await this.request(`/bff/callback?${answer}&state=${state}`);
@@ -130,7 +132,7 @@ beforeEach(() => {
 });
 
 describe('logging in', () => {
-  test('gets a token for sgt, then silently one for the beneficiary registry, and goes where the person was headed', async () => {
+  test('gets a token for sgt, then silently one for the beneficiary registry and one for poi as a member, and goes where the person was headed', async () => {
     const browser = new Browser();
 
     const landing = await browser.logIn('/map');
@@ -139,6 +141,7 @@ describe('logging in', () => {
     expect(staff.requests.map(({ scope, silent }) => [scope, silent])).toEqual([
       ['openid profile sgt-api-dev', false],
       ['beneficiarios-api-dev', true],
+      ['poi-api-dev act-as:member', true],
     ]);
     const me = (await (await browser.request('/bff/me')).json()) as { idToken: { sub: string } };
     expect(me.idToken.sub).toBe('person');
@@ -201,6 +204,14 @@ describe('logging in', () => {
     expect((await browser.request('/bff/me')).status).toBe(200);
   });
 
+  test('without a role in poi the person still logs in, with no token for it', async () => {
+    const browser = new Browser();
+    await browser.logIn('/map', { poi: 'access_denied' });
+
+    expect((await browser.request('/api/poi/tasks')).status).toBe(403);
+    expect((await browser.request('/bff/me')).status).toBe(200);
+  });
+
   test('a callback nobody asked for is a failed login', async () => {
     const landing = await new Browser().request('/bff/callback?code=sgt&state=forged');
 
@@ -225,6 +236,7 @@ describe('calling the APIs', () => {
       headers: { [CSRF_HEADER]: browser.cookies.get(CSRF_COOKIE)!, 'content-type': 'application/json' },
       body: '{"legalDocuments":[]}',
     });
+    await browser.request('/api/poi/tasks?status=PENDING');
 
     expect(received).toEqual([
       { url: '/api/v1/plots/within?bbox=1,2,3,4', authorization: 'Bearer sgt-token', cookie: null, body: '' },
@@ -234,6 +246,7 @@ describe('calling the APIs', () => {
         cookie: null,
         body: '{"legalDocuments":[]}',
       },
+      { url: '/poi/api/v1/tasks?status=PENDING', authorization: 'Bearer poi-token', cookie: null, body: '' },
     ]);
   });
 

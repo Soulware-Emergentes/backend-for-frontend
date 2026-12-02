@@ -8,11 +8,11 @@ API takes.
 
 | Path | What it does |
 | --- | --- |
-| `GET /bff/login?returnUrl=&prompt=none&ui_locales=` | Logs in with staff, then silently gets the beneficiary registry's token, and goes on to `returnUrl`. A silent login staff cannot complete ends on `/welcome?signedOut`. |
+| `GET /bff/login?returnUrl=&prompt=none&ui_locales=` | Logs in with staff, then silently gets the beneficiary registry's token and poi's, acting as a member, and goes on to `returnUrl`. A silent login staff cannot complete ends on `/welcome?signedOut`. |
 | `GET /bff/callback` | Where staff redirects back to. |
 | `GET /bff/me` | The claims of the person's ID and sgt access tokens, and `expiresIn`: the seconds the login has left. |
 | `POST /bff/logout` | Ends the session here and in staff. |
-| `/api/sgt/**`, `/api/beneficiarios/**` | Each API, with its token. |
+| `/api/sgt/**`, `/api/beneficiarios/**`, `/api/poi/**` | Each API, with its token. |
 
 Without a session, or once the login has lasted `SESSION_MAX`, the APIs and `/bff/me` answer `401`.
 A request that changes something must echo the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN`, which
@@ -30,8 +30,8 @@ bun run dev
 ```
 
 In development the SPA runs on `ng serve` (port 4200), which proxies `/bff` and `/api` here, so the
-cookie belongs to `localhost:4200`. Staff, sgt and the beneficiary registry run as usual (8082, 8080,
-8081).
+cookie belongs to `localhost:4200`. Staff, sgt, the beneficiary registry and poi run as usual (8082, 8080,
+8081, 8083).
 
 ## Tests
 
