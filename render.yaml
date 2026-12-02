@@ -27,6 +27,11 @@ services:
         sync: false
       - key: BENEFICIARIOS_SCOPE
         value: beneficiarios-api-dev
+      # e.g. https://poi-dev.onrender.com/api/v1
+      - key: POI_API
+        sync: false
+      - key: POI_SCOPE
+        value: poi-api-dev
       - key: SESSION_MAX
         value: 9h
       - key: SECURE_COOKIES
