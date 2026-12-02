@@ -59,6 +59,9 @@ class FakeStaff implements IdentityProvider {
     return this.tokens(api);
   }
 
+  /** The roles the person acts as in sgt, put in sgt's access token; none when not set. */
+  sgtRoles: string[] | null = null;
+
   async refresh(refreshToken: string): Promise<Tokens> {
     if (!this.renewable) {
       throw new Error('invalid_grant');
@@ -75,7 +78,11 @@ class FakeStaff implements IdentityProvider {
 
   private tokens(api: string): Tokens {
     return {
-      grant: { accessToken: `${api}-token`, refreshToken: `${api}-refresh`, expiresAt: clock + 5 * 60_000 },
+      grant: {
+        accessToken: api === 'sgt' && this.sgtRoles ? jwt({ roles: this.sgtRoles }) : `${api}-token`,
+        refreshToken: `${api}-refresh`,
+        expiresAt: clock + 5 * 60_000,
+      },
       idToken: api === 'sgt' ? jwt({ sub: 'person', exp: (clock + 30 * 60_000) / 1000 }) : null,
     };
   }
@@ -145,6 +152,22 @@ describe('logging in', () => {
     ]);
     const me = (await (await browser.request('/bff/me')).json()) as { idToken: { sub: string } };
     expect(me.idToken.sub).toBe('person');
+  });
+
+  test('signs a general management assistant into poi as an analyst, to read every follow-up', async () => {
+    staff.sgtRoles = ['general-management-assistant'];
+
+    await new Browser().logIn('/field-sheets');
+
+    expect(staff.requests.at(-1)?.scope).toBe('poi-api-dev act-as:analyst');
+  });
+
+  test('signs a field agent into poi as a member', async () => {
+    staff.sgtRoles = ['field-agent'];
+
+    await new Browser().logIn('/follow-ups');
+
+    expect(staff.requests.at(-1)?.scope).toBe('poi-api-dev act-as:member');
   });
 
   test('tells how many seconds the login has left', async () => {

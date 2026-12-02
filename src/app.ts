@@ -28,8 +28,24 @@ const INTERACTION_REQUIRED = new Set([
  */
 const SILENT_APIS = ['beneficiarios', 'poi'] as const;
 
-/** The role a token for an API is always asked for acting as: poi's, as the member every person is. */
-const ACTING_AS: Partial<Record<ApiName, string>> = { poi: 'member' };
+/**
+ * The role a poi token is asked for acting as, by the role the person acts as in sgt. A general
+ * management assistant reviews field sheets against the follow-ups other people were given, so reads
+ * poi as an analyst; everyone else acts as the member every person is.
+ */
+const POI_ROLE_BY_SGT_ROLE: Record<string, string> = { 'general-management-assistant': 'analyst' };
+const POI_DEFAULT_ROLE = 'member';
+
+/** @returns the role to ask `api`'s token for acting as, null when the API takes none */
+function actingAs(api: ApiName, session: Session): string | null {
+  if (api !== 'poi') {
+    return null;
+  }
+  const sgtToken = session.grants.sgt?.accessToken;
+  const sgtRoles = sgtToken ? claimsOf(sgtToken)['roles'] : null;
+  const sgtRole = Array.isArray(sgtRoles) && typeof sgtRoles[0] === 'string' ? sgtRoles[0] : null;
+  return (sgtRole && POI_ROLE_BY_SGT_ROLE[sgtRole]) || POI_DEFAULT_ROLE;
+}
 
 /** Request headers the browser sends the BFF that an API must not get. */
 const HOP_HEADERS = ['cookie', 'authorization', 'host', 'connection', 'content-length', CSRF_HEADER];
@@ -87,8 +103,9 @@ export function createApp({ config, staff, sessions, now = Date.now }: Dependenc
     session.pending.set(state, { api, codeVerifier, returnUrl, silent, uiLocales, startedAt: now() });
     keep(c, session);
 
+    const role = actingAs(api, session);
     const url = await staff.authorizationUrl({
-      scope: ACTING_AS[api] ? `${config[api].scope} act-as:${ACTING_AS[api]}` : config[api].scope,
+      scope: role ? `${config[api].scope} act-as:${role}` : config[api].scope,
       state,
       codeChallenge: await oidc.calculatePKCECodeChallenge(codeVerifier),
       silent,
